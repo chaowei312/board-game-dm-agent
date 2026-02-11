@@ -1,0 +1,33 @@
+# Base configuration shared across all training tasks
+# Task-specific configs should inherit from this using _base_
+
+# Experiment
+experiment_name: "experiment"
+output_dir: "training/experiments"
+
+# Training
+epochs: 20
+batch_size: 32
+learning_rate: 1.0e-4
+weight_decay: 0.01
+warmup_steps: 500
+gradient_accumulation_steps: 1
+max_grad_norm: 1.0
+
+# Checkpointing
+save_every: 1000
+eval_every: 500
+keep_last: 3
+
+# Device
+device: "cuda"
+mixed_precision: true
+
+# Logging
+log_every: 100
+use_wandb: false
+wandb_project: "board_game_dm"
+
+# Seed
+seed: 42
+

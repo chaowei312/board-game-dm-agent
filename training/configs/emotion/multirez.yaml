@@ -1,0 +1,74 @@
+# Multi-Resolution LoRA Emotion Detection Config
+# Task ID: EMOTION-002
+
+model:
+  base_model: "iic/emotion2vec_plus_base"
+  hidden_size: 768
+  num_emotions: 8
+  
+  # Resolution configurations
+  resolutions:
+    - name: "transient"
+      window_ms: 100
+      stride_ms: 50
+      rank: 8
+      alpha: 16
+    - name: "mid"
+      window_ms: 500
+      stride_ms: 250
+      rank: 16
+      alpha: 32
+    - name: "stable"
+      window_ms: null  # Full utterance
+      stride_ms: null
+      rank: 8
+      alpha: 16
+
+data:
+  # ESD dataset paths
+  root: "data/emotion/raw/esd/Emotion Speech Dataset"
+  sample_rate: 16000
+  max_duration_s: 10.0
+  
+  # Synthetic mixing for training
+  synthetic_mix: true
+  mix_probability: 0.5
+  mix_ratio_range: [0.3, 0.7]
+  
+  # Train/val split
+  train_speakers: ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
+  val_speakers: ["0009", "0010"]
+
+training:
+  epochs: 20
+  batch_size: 8  # Smaller due to multi-resolution overhead
+  lr: 1.0e-4
+  weight_decay: 0.01
+  warmup_steps: 100
+  
+  # Loss
+  loss_type: "bce"  # binary cross entropy for multi-label
+  aux_loss_weight: 0.2
+  diversity_loss_weight: 0.05
+  
+  # Checkpointing
+  checkpoint_dir: "models/checkpoints/trained/emotion_multirez"
+  save_every: 5
+  
+  # Early stopping
+  patience: 5
+  min_delta: 0.001
+
+evaluation:
+  overlap_test_dir: "data/test_audio"
+  detection_threshold: 0.3
+  
+  # Success criteria
+  target_accuracy: 0.70  # 70% on overlap samples
+  target_latency_ms: 350
+
+logging:
+  log_dir: "runs/emotion_multirez"
+  log_every: 10
+  eval_every: 100
+

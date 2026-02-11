@@ -1,0 +1,56 @@
+# Phase 1: Clean Single-Speaker Training
+# Goal: Verify MLEP architecture learns emotion correctly
+# NO multi-speaker mixing - pure clean samples
+
+_base_: "../base_config.yaml"
+
+experiment_name: "emotion_mlep_phase1_clean"
+output_dir: "models/checkpoints/trained/emotion/phase1"
+
+# Model Configuration
+asr_checkpoint: "models/checkpoints/asr/Qwen3-ASR-1.7B"
+
+# Multi-Layer Expert Probe settings (research-backed layers)
+layer_indices: [4, 8, 12, 16, 20]
+expert_output_dim: 512
+num_emotions: 8
+dropout: 0.1
+output_activation: "sigmoid"
+
+# Data Configuration
+train_manifest: "data/emotion/processed/train.jsonl"
+val_manifest: "data/emotion/processed/val.jsonl"
+sample_rate: 16000
+max_audio_length: 160000  # 10 seconds at 16kHz
+
+# ========================================
+# PHASE 1: NO MIXING (clean verification)
+# ========================================
+use_mixing: false
+mix_probability: 0.0
+max_speakers: 1
+
+# Loss Configuration
+loss_type: "bce"  # Simple BCE for clean labels
+bce_weight: 1.0
+mse_weight: 0.0
+cosine_weight: 0.0
+
+# Training (shorter for verification)
+epochs: 5  # Quick verification run
+batch_size: 16  # Smaller for faster iteration
+learning_rate: 1.0e-4
+warmup_steps: 200
+
+# Dataloader
+num_workers: 4
+
+# Evaluation (more frequent for monitoring)
+eval_every: 200
+save_every: 500
+log_every: 50
+
+# Early stopping
+patience: 5  # Stop if no improvement for 5 evals
+min_delta: 0.001  # Minimum improvement threshold
+

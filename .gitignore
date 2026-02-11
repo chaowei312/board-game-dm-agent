@@ -1,0 +1,68 @@
+# Model files & checkpoints (large)
+models/checkpoints/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.gguf
+*.onnx
+*.pkl
+*.joblib
+
+# Components with pre-trained models
+components/Qwen3/
+components/Qwen3-ASR/
+components/index-tts/
+components/simplemem/
+
+# Data files (large datasets)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+*.egg
+dist/
+build/
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+
+# API keys & secrets
+*.env
+.env.*
+secrets/
+config.local.yaml
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.cursor/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs & outputs
+logs/
+output/
+*.log
+wandb/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Training artifacts
+training/experiments/
+training/scripts/*.sh
+*.ckpt
+

@@ -1,0 +1,93 @@
+# Board Game DM Agent Configuration
+# ==================================
+
+# General Settings
+project_name: "Board Game DM"
+version: "0.2.0"
+debug: false
+
+# Model Configuration
+models:
+  # LLM Settings (Qwen3)
+  llm:
+    model_name: "Qwen3-4B"  # Reduced from 8B for VRAM budget
+    checkpoint_path: "models/checkpoints/llm"
+    lora_checkpoint: "models/checkpoints/trained/dm_lora/best"
+    device: "cuda"
+    max_tokens: 2048
+    temperature: 0.7
+  
+  # Text-to-Speech (IndexTTS-2)
+  tts:
+    enabled: true
+    checkpoint_path: "models/checkpoints/tts/IndexTTS-2"
+    device: "cuda"
+    output_sample_rate: 22050
+    default_voice: "examples/voice_01.wav"
+  
+  # Speech-to-Text (Qwen3-ASR)
+  asr:
+    enabled: true
+    checkpoint_path: "models/checkpoints/asr/Qwen3-ASR-1.7B"
+    device: "cuda"
+    language: "en"
+  
+  # Player Emotion Detection (emotion2vec+)
+  # NOTE: Replaced MLEP probe approach (did not achieve acceptable performance on Qwen3-ASR)
+  emotion:
+    enabled: true
+    model_name: "iic/emotion2vec_plus_base"  # ModelScope model ID
+    model_size: "base"  # Options: "seed" (~0.5GB), "base" (~1.5GB), "large" (~3GB)
+    device: "cuda"
+    detection_threshold: 0.5
+    angry_threshold: 0.7  # For <PASS> conditions
+  
+  # Embedding Model (for RAG)
+  embeddings:
+    model_name: "BAAI/bge-base-en-v1.5"  # Upgraded from MiniLM
+    checkpoint_path: "models/checkpoints/embeddings"
+    device: "cuda"
+    embedding_dim: 768
+
+# RAG Configuration
+rag:
+  enabled: true
+  vector_store:
+    backend: "faiss"  # Options: faiss, chroma, qdrant
+    path: "data/vector_store"
+    index_name: "game_knowledge"
+  retrieval:
+    top_k: 5
+    similarity_threshold: 0.7
+  chunking:
+    chunk_size: 512
+    chunk_overlap: 50
+
+# Game Settings
+game:
+  default_system: "dnd5e"  # Options: dnd5e, pathfinder2e, custom
+  
+  # Supported game systems
+  systems:
+    dnd5e:
+      name: "Dungeons & Dragons 5th Edition"
+      rules_path: "data/game_assets/rules/dnd5e"
+    pathfinder2e:
+      name: "Pathfinder 2nd Edition"
+      rules_path: "data/game_assets/rules/pathfinder2e"
+
+# Paths
+paths:
+  data_raw: "data/raw"
+  data_processed: "data/processed"
+  vector_store: "data/vector_store"
+  prompts: "data/prompts"
+  game_assets: "data/game_assets"
+  audio_output: "data/audio_output"
+
+# Logging
+logging:
+  level: "INFO"
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  file: "logs/dm_agent.log"
+

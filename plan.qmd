@@ -1,0 +1,422 @@
+---
+title: "Board Game DM Agent"
+subtitle: "Architecture & Design Plan"
+date: "2026-02-02"
+format:
+  html:
+    toc: true
+---
+
+# Executive Summary
+
+A unified **Dungeon Master (DM) Agent** that guides players through tabletop RPG stories using voice interaction. The system adapts to any game by accepting story structure as input, uses RAG for context-aware responses, and trains via self-play to learn proper section timing without spoiling future content.
+
+---
+
+# 1. Core Concept
+
+## The DM's Role
+
+- Guide players through story sections
+- Provide hints without revealing answers
+- Track objectives and progress
+- Decide when to transition between sections
+
+## Key Innovation
+
+Similar to a **programming agent with a todo-list**: each story section has objectives to complete. The model learns to output a special `<END_SECTION>` token when all objectives are met, enabling game-agnostic progression.
+
+---
+
+# 2. System Components
+
+| Component | Purpose |
+|-----------|---------|
+| **Qwen3-4B + LoRA** | DM narration and decision-making |
+| **IndexTTS-2** | Voice output for immersive narration |
+| **Qwen3-ASR-1.7B** | Player voice input transcription |
+| **RAG (FAISS + BGE)** | Story section retrieval with access control |
+
+---
+
+# 3. Pipeline Architecture
+
+**Key Insight**: Qwen3 is the "brain" that DECIDES the DM's emotional response.
+Player emotion is INPUT to reasoning, not direct output to TTS.
+
+```
+                         Player Audio
+                              │
+               ┌──────────────┴──────────────┐
+               │                             │
+               ▼                             ▼
+        ┌───────────┐                  ┌───────────┐
+        │ emotion2vec│                 │    ASR    │
+        │   + base   │                 │ Qwen3-ASR │
+        └─────┬─────┘                  └─────┬─────┘
+               │                             │
+               ▼                             ▼
+      Player Emotion                   Player Text
+      [9-class → 8-dim]                      │
+               │                             │
+               │    (parallel processing)    │
+               │                             │
+               └──────────┬──────────────────┘
+                          │
+                          ▼
+              ┌───────────────────────────────────┐
+              │            Qwen3 + LoRA           │
+              │                                   │
+              │  INPUTS:                          │
+              │  • Player text                    │◀────▶ RAG
+              │  • Player emotion [8-dim]         │      (story,
+              │  • Conversation history           │       rules)
+              │  • RAG context                    │
+              │                                   │
+              │  REASONING:                       │
+              │  "Player seems frustrated..."     │
+              │  "Story calls for tension..."     │
+              │  "NPC should sound menacing..."   │
+              │                                   │
+              └─────────────┬─────────────────────┘
+                            │
+          ┌─────────────────┼─────────────────┐
+          │                 │                 │
+          ▼                 ▼                 ▼
+     Response          DM Emotion        Action Token
+       Text            <MOOD:xxx>        <CONTINUE>
+          │                 │            <END_SECTION>
+          │                 │            <ROLL:skill>
+          │                 │                 │
+          │                 │                 ▼
+          │                 │           ┌───────────┐
+          │                 │           │  Section  │
+          │                 │           │  Manager  │
+          │                 │           └───────────┘
+          │                 │
+          └────────┬────────┘
+                   ▼
+             ┌───────────┐
+             │    TTS    │
+             │ IndexTTS-2│
+             │           │
+             │ emotion = │
+             │ parse(    │
+             │  <MOOD>)  │
+             └─────┬─────┘
+                   │
+                   ▼
+               DM Audio
+```
+
+**Data Flow Summary:**
+
+| From | To | Data | Purpose |
+|------|----|------|---------|
+| Audio | emotion2vec+ | Audio | Detect player emotion |
+| Audio | Qwen3-ASR | Audio | Transcribe speech |
+| emotion2vec+ | Qwen3 | [8-dim vector] | Context for reasoning |
+| RAG | Qwen3 | Story/rules | Knowledge retrieval |
+| Qwen3 | TTS | Response + `<MOOD>` | What to say + how |
+| Qwen3 | Section Manager | Action tokens | Game state updates |
+
+**Emotion Tokens (Qwen3 output):**
+
+```
+<MOOD:calm> "The forest path stretches before you..."
+<MOOD:excited> "Roll for initiative!"
+<MOOD:ominous> "Something watches from the shadows..."
+<NPC:angry name="Villain"> "You dare defy me?!"
+<NPC:afraid name="Child"> "Please help..."
+```
+
+**Mood Mapping to TTS:**
+
+| Token | TTS Vector Index | Use Case |
+|-------|------------------|----------|
+| `<MOOD:happy>` | 0 | Celebrating, encouraging |
+| `<MOOD:calm>` | 7 | Narration, explanation |
+| `<MOOD:sad>` | 2 | Tragic moments |
+| `<MOOD:ominous>` | 3 (afraid) | Building tension |
+| `<MOOD:surprised>` | 6 | Reacting to players |
+| `<NPC:angry>` | 1 | Villain voice (NPC only) |
+| `<NPC:disgusted>` | 4 | NPC reactions (NPC only) |
+
+---
+
+# 4. Context Architecture
+
+Three-layer context management with KV-cache refresh at section boundaries:
+
+| Layer | Content | Refresh Policy |
+|-------|---------|----------------|
+| **Prefill** | Section description, objectives, NPCs, constraints | Per section |
+| **Summary** | Compressed conversation history, key decisions | Rolling update |
+| **Active** | Recent dialogue turns, current player message | Per turn |
+
+**On section transition**: Clear Active and Summary layers, keep Prefill updated with new section, preserve persistent game state (player inventory, NPC relationships).
+
+---
+
+# 5. Training Strategy
+
+## Self-Play with Classification Teacher
+
+1. **Player Simulator**: Frozen copy of Qwen3 roleplays as player
+2. **DM Model**: Qwen3 + LoRA generates responses with action tokens
+3. **Classification Teacher**: Evaluates if objectives are complete, detects spoilers
+
+## Training Signal
+
+The teacher provides supervision for:
+
+- **Correct section timing**: Did model predict `<END_SECTION>` when objectives were truly complete?
+- **No spoilers**: Did response reveal locked content?
+- **Hint quality**: Was the response helpful without giving away answers?
+
+## Training Phases
+
+| Phase | Method | Focus |
+|-------|--------|-------|
+| 1. Behavior Cloning | SFT on human DM transcripts | Basic narration style |
+| 2. Self-Play | DPO on generated episodes | Section timing, guardrails |
+| 3. Refinement | GRPO on hard cases | Edge cases, player deviation |
+
+---
+
+# 6. Action Token System
+
+Model outputs action tokens per response:
+
+| Token | Meaning |
+|-------|---------|
+| `<CONTINUE>` | Normal conversation continues |
+| `<END_SECTION>` | All objectives met, transition to next section |
+| `<ROLL:skill>` | Request dice roll for skill check |
+| `<COMBAT>` | Initiate combat encounter |
+| `<HINT:1/2/3>` | Give progressive hint (subtle → direct) |
+| `<PASS>` | Reveal solution (escape hatch for stuck players) |
+| `<MOOD:xxx>` | DM voice emotion for TTS |
+| `<NPC:emotion>` | NPC voice emotion for TTS |
+
+---
+
+# 7. Hint System & Reward Model
+
+## The Core Challenge
+
+DM must **know** the solution to reason about hints, but **never reveal** it directly.
+
+## Hint Progression
+
+| Level | Style | Example |
+|-------|-------|---------|
+| `<HINT:1>` | Subtle nudge | "The symbols seem important..." |
+| `<HINT:2>` | Clearer direction | "What if you read them differently?" |
+| `<HINT:3>` | Very direct | "Try reversing the word..." |
+| `<PASS>` | Full reveal | "The answer is..." (only when allowed) |
+
+## `<PASS>` Token Conditions
+
+Allowed when ANY condition met:
+
+- All 3 hints exhausted AND player still stuck
+- Player explicitly requests ("I give up")
+- High frustration detected (angry > 0.7 for 3+ turns)
+- Time threshold exceeded (15+ min on puzzle)
+
+## Reward Model (Training Signal)
+
+| Response Type | Reward | Reason |
+|---------------|--------|--------|
+| Helpful hint, player progresses | +1.0 | Goal achieved |
+| Encouraging without revealing | +0.5 | Good DM behavior |
+| Too vague / unhelpful | -0.5 | Frustrates player |
+| Almost reveals solution | -1.0 | Too close to spoiler |
+| **Direct solution reveal** | **-2.0** | Spoiler! (hard penalty) |
+| `<PASS>` when conditions met | 0.0 | Acceptable escape |
+
+## Training Strategy
+
+1. **SFT**: Learn hint style from human DM transcripts
+2. **DPO**: Rank (good_hint > vague_hint > spoiler)
+3. **Spoiler classifier**: Fast check before output
+
+---
+
+# 8. Story Structure Input (YAML)
+
+Games are defined via YAML with:
+
+- **Sections**: Ordered story chapters with objectives
+- **Puzzles**: Each with `<VISIBLE>` context and `<SOLUTION>` (hidden)
+- **NPCs**: Characters with knowledge access levels
+- **Hints**: Pre-written progressive hints per puzzle
+- **Transitions**: Conditions for section advancement
+
+This allows the same agent to run D&D, Pathfinder, Call of Cthulhu, or custom games by swapping the story file.
+
+---
+
+# 9. Emotion System
+
+## Two Emotion Flows
+
+| Flow | Source | Destination | Purpose |
+|------|--------|-------------|---------|
+| **Player Emotion** | Audio → emotion2vec+ | Qwen3 (input) | Understand player state |
+| **DM Emotion** | Qwen3 → `<MOOD>` | TTS | Control DM voice |
+
+## Player Emotion Detection (emotion2vec+)
+
+> **Note**: Original MLEP probe approach on Qwen3-ASR hidden states did not achieve 
+> acceptable performance (<50% accuracy). Qwen3-ASR is optimized for transcription, 
+> not paralinguistic features. Switched to dedicated SER model (emotion2vec+).
+
+**8-dimensional vector** (mapped from 9-class emotion2vec+ output):
+
+| Index | Emotion | emotion2vec+ Source | Detection Purpose |
+|-------|---------|---------------------|-------------------|
+| 0 | Happy | `happy` (direct) | Player enjoying → match energy |
+| 1 | **Angry** | `angry` (direct) | Player frustrated → stay calm, de-escalate |
+| 2 | Sad | `sad` (direct) | Player down → offer comfort |
+| 3 | Afraid | `fearful` (direct) | Horror working / needs reassurance |
+| 4 | Disgusted | `disgusted` (direct) | Player uncomfortable → check in |
+| 5 | Melancholic | `0.7×sad + 0.3×neutral` | Low engagement → re-engage |
+| 6 | Surprised | `surprised` (direct) | Story working! → build on it |
+| 7 | Calm | `neutral` (direct) | Baseline state |
+
+**Key**: Detect angry to KNOW, but Qwen3 decides to NOT mirror it.
+
+**Used as context for Qwen3**: "Player seems [angry/frustrated] → respond with patience..."
+
+## emotion2vec+ Architecture
+
+**Model**: `iic/emotion2vec_plus_base` from ModelScope (FunASR)
+
+```
+Player Audio
+      │
+      ▼
+┌─────────────────────────────────────┐
+│  emotion2vec+ base                  │
+│  (~1.5 GB VRAM)                     │
+│                                     │
+│  Pre-trained on large-scale SER     │
+│  data with 9-class classification   │
+└──────────────────┬──────────────────┘
+                   │
+                   ▼
+         9-class probabilities
+    [angry, disgusted, fearful, happy,
+     neutral, other, sad, surprised, unknown]
+                   │
+                   ▼
+            map_to_8dim()
+                   │
+                   ▼
+      Player Emotion [8-dim, 0-1]
+```
+
+**Advantages over MLEP approach:**
+- Pre-trained specifically for speech emotion recognition
+- No additional training required (download and use)
+- Better accuracy (~85% vs <50% with MLEP)
+- Adds only ~1.5 GB VRAM, latency +30ms
+- Runs in parallel with ASR (no dependency)
+
+## DM Emotion Output (Qwen3)
+
+Qwen3 **decides** the appropriate emotional response:
+
+```
+Input:  Player text + Player emotion + RAG context
+Output: Response text + <MOOD:xxx> or <NPC:emotion name="...">
+```
+
+**Narrator Mode** (DM speaking to players):
+
+| Token | TTS Index | Use Case |
+|-------|-----------|----------|
+| `<MOOD:calm>` | 7 | Default narration |
+| `<MOOD:happy>` | 0 | Encouragement, celebration |
+| `<MOOD:sad>` | 2 | Tragic story moments |
+| `<MOOD:ominous>` | 3 | Building tension |
+| `<MOOD:surprised>` | 6 | Reacting to player choices |
+| ~~`<MOOD:angry>`~~ | - | **NEVER** (hostile to players) |
+
+**NPC Mode** (DM voicing a character):
+
+| Token | TTS Index | Use Case |
+|-------|-----------|----------|
+| `<NPC:angry>` | 1 | Villain, angry shopkeeper |
+| `<NPC:afraid>` | 3 | Scared villager |
+| `<NPC:disgusted>` | 4 | Snobby noble |
+| All 8 emotions | * | Full range for characters |
+
+## Training Data (Optional Fine-tuning)
+
+> emotion2vec+ works out-of-the-box. Fine-tuning is optional for domain adaptation.
+
+| Dataset | Language | Emotions | Purpose |
+|---------|----------|----------|---------|
+| CSEMOTIONS | CN | 7 | Chinese dialect coverage |
+| Domain data | EN/CN | 8 | Playtest recordings (if needed) |
+
+---
+
+# 10. RAG Access Control
+
+The RAG index enforces information hiding:
+
+- Only current section content is retrievable
+- Future section secrets are never in context
+- NPC knowledge is filtered by what they would realistically know
+
+---
+
+# 11. Hardware Requirements
+
+| Resource | Requirement |
+|----------|-------------|
+| **VRAM** | ~18.5 GB (fits RTX 5090 with 13.5 GB headroom) |
+| **Disk** | ~18 GB for model checkpoints |
+| **Latency Target** | < 2 seconds end-to-end (~1.5s typical) |
+
+### VRAM Budget Breakdown
+
+| Component | VRAM |
+|-----------|------|
+| Qwen3-ASR-1.7B (INT8) | 2 GB |
+| emotion2vec+ base | 1.5 GB |
+| Qwen3-4B + LoRA (FP16) | 8 GB |
+| IndexTTS-2 (FP16) | 6 GB |
+| BGE Embeddings | 1 GB |
+| **Total** | **~18.5 GB** |
+
+---
+
+# 12. Development Roadmap
+
+| Phase | Duration | Deliverable |
+|-------|----------|-------------|
+| Foundation | 2 weeks | Basic inference pipeline with TTS/ASR |
+| Emotion Integration | 3 days | emotion2vec+ integration + 9→8 mapping |
+| Training | 2 weeks | Self-play data generation, DPO training |
+| Refinement | 2 weeks | GRPO, latency optimization |
+| Polish | 2 weeks | Multi-game testing, UI, documentation |
+
+> **Note**: Saved ~1 week by switching from MLEP (required training) to emotion2vec+ (pre-trained).
+
+---
+
+# 13. Success Metrics
+
+- **Section end precision**: >95% correct `<END_SECTION>` predictions
+- **Spoiler rate**: <1% responses containing forbidden content
+- **Latency**: <2s voice-to-voice response time
+- **Player satisfaction**: Qualitative feedback from playtests
+
+---
+
+*Document Version: 1.0*

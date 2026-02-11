@@ -1,0 +1,58 @@
+# Phase 2: Multi-Speaker MLEP Training
+# Run AFTER Phase 1 verification succeeds
+# Adds multi-speaker mixing for real game scenarios
+
+_base_: "../base_config.yaml"
+
+experiment_name: "emotion_mlep_phase2_mixed"
+output_dir: "models/checkpoints/trained/emotion"
+
+# Model Configuration
+asr_checkpoint: "models/checkpoints/asr/Qwen3-ASR-1.7B"
+
+# Multi-Layer Expert Probe settings
+# Layer selection based on research:
+#   - arXiv:2509.08454 (Whisper SER): "delayed specialization" - middle-late layers
+#   - arXiv:2104.03502 (Wav2Vec2 Emotion): weighted sum peaks at layers 8-16
+#   - SUPERB benchmark: paralinguistic tasks favor layers 9-16 in 24-layer models
+#
+# Layers for 24-layer encoder:
+#   4  - Early prosodic (F0, energy) after acoustic preprocessing
+#   8  - Prosodic-phonetic transition
+#   12 - PEAK EMOTION (prosody, rhythm, stress) ⭐
+#   16 - Prosodic-semantic integration  
+#   20 - High-level emotion-linguistic features
+layer_indices: [4, 8, 12, 16, 20]
+expert_output_dim: 512  # Total D, each expert outputs D/k
+num_emotions: 8
+dropout: 0.1
+output_activation: "sigmoid"  # "sigmoid" (independent) or "softmax" (mutually exclusive)
+
+# Data Configuration
+train_manifest: "data/emotion/processed/train.jsonl"
+val_manifest: "data/emotion/processed/val.jsonl"
+sample_rate: 16000
+max_audio_length: 160000  # 10 seconds at 16kHz
+
+# Multi-speaker mixing augmentation
+use_mixing: true
+mix_probability: 0.5
+max_speakers: 4
+
+# Loss Configuration (for sigmoid: BCE is natural)
+loss_type: "combined"  # "bce", "mse", "cosine", "combined"
+bce_weight: 1.0   # BCE is natural for sigmoid with soft labels
+mse_weight: 0.5   # Helps with exact value matching
+cosine_weight: 0.0  # Optional: helps with direction alignment
+
+# Training
+epochs: 20
+batch_size: 32
+learning_rate: 1.0e-4
+warmup_steps: 500
+
+# Dataloader
+num_workers: 4
+
+# Evaluation
+eval_every: 500

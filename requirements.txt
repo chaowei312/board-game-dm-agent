@@ -1,0 +1,48 @@
+# Board Game DM Agent - Dependencies
+# ===================================
+
+# Core
+python>=3.10
+pyyaml>=6.0
+pydantic>=2.0
+
+# LLM & Transformers
+torch>=2.0
+transformers>=4.35
+accelerate>=0.25
+bitsandbytes>=0.41  # For quantization
+
+# RAG / Vector Store
+faiss-gpu>=1.7.4  # Or faiss-cpu for CPU-only
+sentence-transformers>=2.2
+chromadb>=0.4  # Alternative vector store
+langchain>=0.1  # Optional: for RAG utilities
+
+# Audio Processing
+soundfile>=0.12
+librosa>=0.10
+scipy>=1.11
+numpy>=1.24
+
+# TTS (IndexTTS dependencies)
+# Note: Additional TTS deps may be in components/index-tts/pyproject.toml
+
+# ASR (Qwen3-ASR dependencies)
+# Note: Additional ASR deps may be in components/Qwen3-ASR/pyproject.toml
+
+# API & Server (optional)
+fastapi>=0.104
+uvicorn>=0.24
+websockets>=12.0
+
+# Utilities
+tqdm>=4.66
+rich>=13.0  # Better terminal output
+python-dotenv>=1.0
+
+# Development
+pytest>=7.4
+pytest-asyncio>=0.21
+black>=23.0
+ruff>=0.1
+
