@@ -70,11 +70,27 @@ The [STAR framework](https://arxiv.org/abs/2602.03022) (Alibaba, 2026) is explor
 - **CKD**: Augments top-k forward KL divergence with regularization to suppress confidently incorrect predictions while preserving exploration capacity for RL
 - **Sim-RL**: Fine-grained similarity-based reward (instead of binary success/failure) that provides continuous signal for multi-solution tasks like function calling
 
-For the DM agent, this enables the small-footprint Qwen3-4B model to reliably:
-- Classify player intent (question, action, combat, exploration)
-- Route to appropriate game subsystems (dice, combat, narrative, RAG)
-- Generate structured JSON function calls for game mechanics
-- Handle edge cases (missing optional args, case-insensitive matching) via partial credit rewards
+For the DM agent, STAR powers a **player directive → intent classification → function call** pipeline that maps natural language commands to structured game actions:
+
+#### Intent Taxonomy & Tool Routing
+
+| Intent Class | Example Player Directives | Routed Function Call |
+|-------------|---------------------------|---------------------|
+| `PROGRESSION` | "Let's move on", "Next chapter", "We're done here" | `section_manager.advance(reason=...)` |
+| `HINT_REQUEST` | "Give us a hint", "What should we do?", "I'm stuck" | `rag.retrieve(query=..., hint_level=...)` → reasoning model |
+| `COMBAT_ACTION` | "I attack the goblin", "Cast fireball" | `combat.execute(action=..., target=...)` |
+| `DICE_ROLL` | "Roll for perception", "I roll a d20" | `dice.roll(type=..., modifier=..., skill=...)` |
+| `EXPLORATION` | "I search the room", "Look around" | `narrative.describe(location=..., detail=...)` |
+| `QUESTION` | "What's in my inventory?", "How much HP do I have?" | `game_state.query(field=...)` |
+| `META` | "Pause the game", "Save progress", "Recap" | `session.control(command=...)` |
+| `DIALOGUE` | "I talk to the merchant", "Persuade the guard" | `narrative.dialogue(npc=..., approach=...)` |
+
+#### Why STAR for Intent Classification
+
+1. **Multi-solution tolerance**: "Let's move on" and "I think we're done with this part" should both map to `PROGRESSION` — STAR's Sim-RL partial credit handles natural language variation
+2. **Hint escalation**: `HINT_REQUEST` routes to a reasoning chain (via RAG) with tiered hint levels — the model must decide *how much* to reveal without spoiling, which is a nuanced function call with optional parameters
+3. **On-device feasibility**: A STAR-trained 0.6B intent classifier runs alongside the main Qwen3-4B DM model without significant VRAM overhead, keeping the full pipeline deployable on consumer GPUs
+4. **Edge case handling**: Players frequently give ambiguous commands ("I try the door") that span multiple intents — Sim-RL's continuous reward trains the model to pick the most contextually appropriate route
 
 ### Retrieval & Memory
 
