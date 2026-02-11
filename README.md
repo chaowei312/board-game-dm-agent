@@ -63,13 +63,18 @@ Player Voice → ASR → Context Manager → Qwen3 + LoRA → Action Parser
 
 | Component | Description | Reference |
 |-----------|-------------|-----------|
-| **STAR** | Similarity-guided Teacher-Assisted Reinforcement for training super-tiny function calling models; enables structured tool use and intent recognition in resource-constrained settings | *STAR: Similarity-Guided Teacher-Assisted Reinforcement for Super-Tiny Function Calling Models*. <!-- TODO: Add arXiv link when available --> |
+| **STAR** | Similarity-guided Teacher-Assisted Refinement for training super-tiny function calling models; enables structured tool use and intent recognition in resource-constrained settings | Ni, J. et al. *STAR: Similarity-guided Teacher-Assisted Refinement for Super-Tiny Function Calling Models*. arXiv:2602.03022, 2026. [[paper]](https://arxiv.org/abs/2602.03022) [[code]](https://github.com/Qwen-Applications/STAR) |
 
-The STAR framework is explored as a potential approach for the DM agent's **tool calling** and **intent cognition** pipeline, enabling the small-footprint Qwen3-4B model to reliably:
+The [STAR framework](https://arxiv.org/abs/2602.03022) (Alibaba, 2026) is explored as a potential approach for the DM agent's **tool calling** and **intent cognition** pipeline. STAR combines Constrained Knowledge Distillation (CKD) with Similarity-guided RL (Sim-RL) to transfer large model capabilities into super-tiny models (0.6B–1.7B). Key innovations:
+
+- **CKD**: Augments top-k forward KL divergence with regularization to suppress confidently incorrect predictions while preserving exploration capacity for RL
+- **Sim-RL**: Fine-grained similarity-based reward (instead of binary success/failure) that provides continuous signal for multi-solution tasks like function calling
+
+For the DM agent, this enables the small-footprint Qwen3-4B model to reliably:
 - Classify player intent (question, action, combat, exploration)
 - Route to appropriate game subsystems (dice, combat, narrative, RAG)
-- Generate structured function calls for game mechanics
-- Learn from teacher model demonstrations via similarity-guided RL
+- Generate structured JSON function calls for game mechanics
+- Handle edge cases (missing optional args, case-insensitive matching) via partial credit rewards
 
 ### Retrieval & Memory
 
